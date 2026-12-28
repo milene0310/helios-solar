@@ -21,15 +21,57 @@ export default function HomePage() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [notes, setNotes] = useState('');
-  const [submitted, setSubmitted] = useState(false);
+const [submitted, setSubmitted] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
   const scrollToContact = () => {
     setSubmitted(false);
+    setFormError(null);
     contactRef.current?.scrollIntoView({ behavior: 'smooth' });
     setTimeout(() => nameInputRef.current?.focus(), 400);
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setSending(true);
+
+    try {
+      const response = await fetch('/api/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fullName,
+          email,
+          phone,
+          notes,
+          monthlyBillUsd: calcResult.monthlyBillUsd,
+          propertyType: calcResult.propertyType,
+          coveragePct: calcResult.coveragePct,
+          recommendedPanels: calcResult.recommendedPanels,
+          systemKwp: calcResult.systemKwp,
+          estimatedInvestmentUsd: calcResult.estimatedInvestmentUsd,
+          estimatedMonthlySavingsUsd: calcResult.estimatedMonthlySavingsUsd,
+          estimatedRoiYears: calcResult.roiYears,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        setFormError(data.error ?? 'Error al enviar la solicitud.');
+        return;
+      }
+
+      setSubmitted(true);
+    } catch {
+      setFormError('No se pudo conectar con el servidor.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+    const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !email.trim()) return;
     // En Fase 2 conectaremos este envío a POST /api/leads (Supabase)
@@ -192,6 +234,7 @@ export default function HomePage() {
                   placeholder="Notas sobre tu techo o consumo (opcional)"
                   className="w-full px-3.5 py-2.5 border border-bone-border rounded-md text-sm resize-none"
                 />
+                {formError && <p className="text-sm text-red-700">{formError}</p>}
                 <button
                   type="submit"
                   className="px-6 py-3 bg-graphite text-white text-sm font-medium rounded-md hover:bg-zinc-800 transition-colors cursor-pointer"
