@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { Check, CheckCircle2, Clock, CreditCard, Lock } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useParams, useSearchParams } from 'next/navigation';
+import { ArrowLeft, Check, CheckCircle2, Clock, CreditCard, Lock } from 'lucide-react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { HeliosLogo } from '@/components/HeliosLogo';
 import { formatUsd } from '@/lib/solar';
 
 interface ProjectData {
@@ -32,16 +33,13 @@ interface InstallmentData {
   mp_payment_id: string | null;
 }
 
-const STAGES = [
-  'Relevamiento de techo',
-  'Ingeniería y planos',
-  'Compra de equipos',
-  'Instalación',
-  'Conexión y encendido',
-];
+const STAGES = ['Relevamiento', 'Ingeniería', 'Equipos', 'Instalación', 'Encendido'];
 
-export default function ClientPortalPage() {
+function ClientPortalContent() {
   const { token } = useParams<{ token: string }>();
+  const searchParams = useSearchParams();
+  const paymentParam = searchParams.get('pago');
+
   const [project, setProject] = useState<ProjectData | null>(null);
   const [installments, setInstallments] = useState<InstallmentData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -88,93 +86,122 @@ export default function ClientPortalPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ installmentId, token }),
       });
-      const data = await res.json();
+      const text = await res.text();
+      const data = text ? JSON.parse(text) : {};
       if (!res.ok || !data.url) {
-        setError(data.error ?? 'Falta configurar Mercado Pago (siguiente paso).');
+        setError(data.error ?? `Error ${res.status}: verificá PowerShell.`);
         return;
       }
       window.location.href = data.url;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo conectar con /api/mp/checkout.');
     } finally {
       setBusy(null);
     }
   };
 
   if (loading) {
-    return <div className="min-h-screen bg-bone p-12 text-center text-sm">Cargando portal...</div>;
+    return <div className="min-h-screen bg-bone p-8 text-center text-sm">Cargando portal...</div>;
   }
 
   if (!project) {
     return (
-      <div className="min-h-screen bg-bone p-12 text-center space-y-4">
-        <p className="text-base">{error ?? 'Portal no encontrado.'}</p>
-        <Link href="/admin" className="text-sm underline">
-          Volver a Admin
+      <div className="min-h-screen bg-bone p-8 text-center space-y-3">
+        <p className="text-sm">{error ?? 'Portal no encontrado.'}</p>
+        <Link href="/" className="text-xs underline">
+          ← Volver al inicio
         </Link>
       </div>
     );
   }
 
+  const paidTotal = installments
+    .filter((i) => i.status === 'paid')
+    .reduce((sum, i) => sum + Number(i.amount), 0);
+
   return (
-    <div className="min-h-screen bg-bone text-graphite pb-16">
+    <div className="min-h-screen bg-bone text-graphite pb-10">
       <header className="bg-white border-b border-bone-border">
-        <div className="max-w-[1100px] mx-auto px-4 sm:px-6 py-5 flex items-center justify-between gap-4">
-          <div>
-            <p className="text-xs text-graphite-muted">Helios Solar / Portal Privado</p>
-            <h1 className="text-2xl font-semibold tracking-tight">{project.client_name}</h1>
-            {project.address && <p className="text-xs text-graphite-muted">{project.address}</p>}
+        <div className="max-w-[1160px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <Link href="/" aria-label="Inicio">
+              <HeliosLogo size={20} showWordmark={false} />
+            </Link>
+            <h1 className="text-lg font-semibold tracking-tight truncate">{project.client_name}</h1>
+            {project.address && (
+              <span className="hidden sm:inline text-xs text-graphite-muted truncate">
+                · {project.address}
+              </span>
+            )}
           </div>
-          <Link href="/admin" className="text-xs text-graphite-muted hover:text-graphite underline">
-            Ir a Admin
+          <Link
+            href="/"
+            className="px-3 py-1.5 bg-bone-subtle text-graphite rounded-md text-xs font-medium hover:bg-slate-200 transition-colors inline-flex items-center gap-1.5"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Inicio</span>
           </Link>
         </div>
       </header>
 
-      <main className="max-w-[1100px] mx-auto px-4 sm:px-6 pt-8 space-y-8">
+      <main className="max-w-[1160px] mx-auto px-4 sm:px-6 pt-5 space-y-4">
+        {paymentParam === 'ok' && (
+          <div className="bg-emerald-50 border border-emerald-200 rounded-md px-4 py-3 text-xs text-emerald-800 inline-flex w-full items-center gap-2 font-medium">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>Pago recibido correctamente. El estado de tu cuota se actualiza al confirmar el webhook.</span>
+          </div>
+        )}
+        {paymentParam === 'error' && (
+          <div className="bg-white border border-red-300 rounded-md px-4 py-2.5 text-xs text-red-700">
+            No se pudo completar el pago. Podés reintentar cuando quieras.
+          </div>
+        )}
         {error && (
-          <div className="bg-white border border-red-300 rounded-md px-4 py-3 text-sm text-red-700">
+          <div className="bg-white border border-red-300 rounded-md px-4 py-2.5 text-xs text-red-700">
             {error}
           </div>
         )}
 
-        <section className="bg-white border border-bone-border rounded-lg p-6 sm:p-8 space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-            <div>
-              <p className="text-xs font-medium text-solar">Propuesta económica</p>
-              <h2 className="text-xl font-semibold mt-1">
-                {project.system_summary.systemKwp} kWp — {project.system_summary.panelsCount} paneles
-              </h2>
-              <p className="text-xs text-graphite-muted mt-1">
-                {project.system_summary.panelModel} · {project.system_summary.inverterModel}
+        <section className="bg-white border border-bone-border rounded-lg p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-bone-border">
+            <div className="min-w-0">
+              <p className="text-xs text-graphite-muted">
+                <span className="font-medium text-solar">Propuesta</span> ·{' '}
+                {project.system_summary.panelsCount} × {project.system_summary.panelModel}
               </p>
+              <h2 className="text-base sm:text-lg font-semibold mt-0.5">
+                {project.system_summary.systemKwp} kWp · {project.system_summary.inverterModel}
+              </h2>
             </div>
-            <p className="text-3xl font-mono font-semibold tabular-nums">
-              {formatUsd(Number(project.total_price))}
-            </p>
+
+            <div className="flex flex-wrap items-center gap-4 shrink-0">
+              <div className="sm:text-right">
+                <p className="text-2xl font-mono font-semibold tabular-nums leading-none">
+                  {formatUsd(Number(project.total_price))}
+                </p>
+                <p className="text-[11px] font-mono tabular-nums text-graphite-muted mt-1">
+                  Abonado {formatUsd(paidTotal)}
+                </p>
+              </div>
+              {project.proposal_accepted_at ? (
+                <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 font-medium">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Aceptada {new Date(project.proposal_accepted_at).toLocaleDateString('es-UY')}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy === 'accept'}
+                  onClick={handleAccept}
+                  className="px-4 py-2 bg-graphite text-white text-xs font-medium rounded-md hover:bg-slate-800 cursor-pointer"
+                >
+                  {busy === 'accept' ? 'Confirmando...' : 'Aceptar propuesta'}
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="pt-4 border-t border-bone-border">
-            {project.proposal_accepted_at ? (
-              <span className="inline-flex items-center gap-2 text-sm text-emerald-700">
-                <CheckCircle2 className="w-4 h-4" />
-                Propuesta aceptada el{' '}
-                {new Date(project.proposal_accepted_at).toLocaleDateString('es-UY')}
-              </span>
-            ) : (
-              <button
-                type="button"
-                disabled={busy === 'accept'}
-                onClick={handleAccept}
-                className="px-5 py-2.5 bg-graphite text-white text-sm font-medium rounded-md hover:bg-zinc-800 cursor-pointer"
-              >
-                {busy === 'accept' ? 'Confirmando...' : 'Aceptar propuesta'}
-              </button>
-            )}
-          </div>
-        </section>
-
-        <section className="bg-white border border-bone-border rounded-lg p-6 sm:p-8 space-y-5">
-          <h2 className="text-lg font-semibold">Progreso de obra (Etapa {project.current_stage}/5)</h2>
-          <ol className="grid grid-cols-1 md:grid-cols-5 gap-3">
+          <ol className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {STAGES.map((label, idx) => {
               const stage = idx + 1;
               const done = stage < project.current_stage;
@@ -182,12 +209,12 @@ export default function ClientPortalPage() {
               return (
                 <li
                   key={label}
-                  className={`border rounded-md p-4 ${
+                  className={`border rounded-md px-3 py-2 flex items-center gap-2 ${
                     active ? 'border-solar-bright bg-solar-soft/20' : 'border-bone-border'
                   }`}
                 >
                   <div
-                    className={`w-6 h-6 rounded-full text-xs font-mono font-semibold flex items-center justify-center mb-2 ${
+                    className={`w-5 h-5 rounded-full text-[11px] font-mono font-semibold flex items-center justify-center shrink-0 ${
                       done
                         ? 'bg-graphite text-white'
                         : active
@@ -195,53 +222,53 @@ export default function ClientPortalPage() {
                           : 'bg-bone-subtle text-graphite-muted'
                     }`}
                   >
-                    {done ? <Check className="w-3.5 h-3.5" /> : stage}
+                    {done ? <Check className="w-3 h-3" /> : stage}
                   </div>
-                  <p className="text-xs font-medium">{label}</p>
+                  <span className="text-xs font-medium truncate">{label}</span>
                 </li>
               );
             })}
           </ol>
         </section>
 
-        <section className="bg-white border border-bone-border rounded-lg p-6 sm:p-8">
-          <h2 className="text-lg font-semibold pb-4 border-b border-bone-border">
-            Pagos en 3 cuotas (Mercado Pago)
-          </h2>
+        <section className="bg-white border border-bone-border rounded-lg p-5">
+          <div className="flex items-baseline justify-between pb-3 border-b border-bone-border">
+            <h2 className="text-base font-semibold">Pagos en 3 cuotas (Mercado Pago)</h2>
+            <span className="text-xs font-mono text-graphite-muted">30% / 40% / 30%</span>
+          </div>
           <div className="divide-y divide-bone-border">
             {installments.map((inst) => (
-              <div
-                key={inst.id}
-                className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-              >
-                <div>
+              <div key={inst.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
                   <p className="text-sm font-semibold">
                     {inst.sequence}. {inst.title} ({inst.percentage}%)
                   </p>
-                  <p className="text-xs text-graphite-muted inline-flex items-center gap-1.5 mt-1">
+                  <p className="text-xs text-graphite-muted inline-flex items-center gap-1 mt-0.5">
                     {inst.status === 'paid' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />}
                     {inst.status === 'pending' && <Clock className="w-3.5 h-3.5 text-solar" />}
                     {inst.status === 'locked' && <Lock className="w-3.5 h-3.5" />}
                     <span>
                       {inst.status === 'paid'
-                        ? `Pagada · Ref ${inst.mp_payment_id ?? 'OK'}`
+                        ? `Pagada${inst.mp_payment_id ? ` · ${inst.mp_payment_id}` : ''}`
                         : inst.status === 'pending'
-                          ? 'Pendiente de pago'
-                          : 'Bloqueada'}
+                          ? 'Pendiente'
+                          : inst.status === 'overdue'
+                            ? 'Vencida'
+                            : 'Bloqueada'}
                     </span>
                   </p>
                 </div>
 
-                <div className="flex items-center gap-4">
-                  <span className="text-lg font-mono font-semibold tabular-nums">
+                <div className="flex items-center gap-3 shrink-0">
+                  <span className="text-base font-mono font-semibold tabular-nums">
                     {formatUsd(Number(inst.amount))}
                   </span>
-                  {inst.status === 'pending' && (
+                  {(inst.status === 'pending' || inst.status === 'overdue') && (
                     <button
                       type="button"
                       disabled={busy === inst.id}
                       onClick={() => handlePay(inst.id)}
-                      className="px-4 py-2 bg-sky-600 text-white text-xs font-semibold rounded-md hover:bg-sky-700 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-3.5 py-2 bg-energy text-white text-xs font-semibold rounded-md hover:bg-sky-700 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                     >
                       <CreditCard className="w-3.5 h-3.5" />
                       <span>{busy === inst.id ? 'Abriendo...' : 'Pagar con Mercado Pago'}</span>
@@ -254,5 +281,13 @@ export default function ClientPortalPage() {
         </section>
       </main>
     </div>
+  );
+}
+
+export default function ClientPortalPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-bone p-8 text-center text-sm">Cargando...</div>}>
+      <ClientPortalContent />
+    </Suspense>
   );
 }
